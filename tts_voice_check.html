@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>TTS Voice Check</title></head>
+<body>
+<h2>Available Text-to-Speech Voices</h2>
+<button onclick="showVoices()">Check Voices</button>
+<pre id="result">Loading voices...</pre>
+
+<script>
+function showVoices() {
+    const voices = speechSynthesis.getVoices();
+    document.getElementById('result').textContent =
+        voices.length
+        ? voices.map(v => v.name + " | " + v.lang).join("\n")
+        : "No voices found.";
+}
+speechSynthesis.onvoiceschanged = showVoices;
+setTimeout(showVoices, 1000);
+</script>
+</body>
+</html>

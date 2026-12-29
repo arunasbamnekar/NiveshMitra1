@@ -1,0 +1,537 @@
+function HomeDashboard({lang, name, A, t}) {
+  const [clients, setClients] = useState([]);
+  const [pending, setPending] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const mr = lang === 'mr';
+
+  const loadDashboard = async () => {
+    setLoading(true);
+    setError('');
+
+    try {
+      const [clientData, pendingData] = await Promise.all([
+        J('/api/clients'),
+        J('/api/pending')
+      ]);
+
+      setClients(Array.isArray(clientData) ? clientData : []);
+      setPending(Array.isArray(pendingData) ? pendingData : []);
+    } catch (err) {
+      setError('Dashboard data could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboard();
+  }, []);
+
+  const overdue = clients.filter(
+    c => Number(c.days_left) < 0
+  );
+
+  const dueToday = clients.filter(
+    c => Number(c.days_left) === 0
+  );
+
+  const upcoming = clients.filter(
+    c => Number(c.days_left) >= 1 &&
+         Number(c.days_left) <= 7
+  );
+
+  const totalAmount = clients.reduce(
+    (sum, c) => sum + (Number(c.amount) || 0), 0
+  );
+
+  const parseDate = value => {
+    if (!value) return null;
+
+    const s = String(value).trim();
+    let d;
+
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      d = new Date(s.slice(0, 10) + 'T00:00:00');
+    } else {
+      const p = s.split('-');
+      if (p.length === 3) {
+        d = new Date(
+          Number(p[2]),
+          Number(p[1]) - 1,
+          Number(p[0])
+        );
+      }
+    }
+
+    return d && !isNaN(d.getTime()) ? d : null;
+  };
+
+  // Monthly scheduled renewal amount.
+  // This is not actual historical SIP performance.
+  const monthlyData = Array.from({length: 6}, (_, i) => {
+    const now = new Date();
+    const monthDate = new Date(
+      now.getFullYear(),
+      now.getMonth() - 5 + i,
+      1
+    );
+
+    const amount = clients.reduce((sum, c) => {
+      const d = parseDate(c.renewal_date);
+
+      if (
+        d &&
+        d.getMonth() === monthDate.getMonth() &&
+        d.getFullYear() === monthDate.getFullYear()
+      ) {
+        return sum + (Number(c.amount) || 0);
+      }
+
+      return sum;
+    }, 0);
+
+    return {
+      month: monthDate.toLocaleDateString(
+        mr ? 'mr-IN' : 'en-IN',
+        {month: 'short'}
+      ),
+      amount
+    };
+  });
+
+  const maxAmount = Math.max(
+    ...monthlyData.map(x => x.amount),
+    1
+  );
+
+  const recentClients = [...clients]
+    .sort((a, b) => Number(a.days_left) - Number(b.days_left))
+    .slice(0, 5);
+
+  const money = value =>
+    '₹' + Number(value || 0).toLocaleString('en-IN');
+
+  const getStatus = c => {
+    const days = Number(c.days_left);
+
+    if (days < 0) {
+      return {
+        text: mr ? 'मुदत संपली' : 'Overdue',
+        css: 'bg-red-50 text-red-700'
+      };
+    }
+
+    if (days <= 7) {
+      return {
+        text: mr ? 'लवकर देय' : 'Due soon',
+        css: 'bg-amber-50 text-amber-700'
+      };
+    }
+
+    return {
+      text: mr ? 'आगामी' : 'Upcoming',
+      css: 'bg-emerald-50 text-emerald-700'
+    };
+  };
+
+  const stats = [
+    {
+      icon: '👥',
+      label: mr ? 'एकूण क्लायंट' : 'Total Clients',
+      value: clients.length,
+      sub: mr ? 'नोंदणीकृत क्लायंट' : 'Registered clients',
+      color: 'blue'
+    },
+    {
+      icon: '📅',
+      label: mr ? 'आज देय' : 'Due Today',
+      value: dueToday.length,
+      sub: mr ? 'आजचे रिन्यूअल' : 'Renewals due today',
+      color: 'amber'
+    },
+    {
+      icon: '⚠️',
+      label: mr ? 'मुदत संपलेले' : 'Overdue',
+      value: overdue.length,
+      sub: mr ? 'लक्ष देणे आवश्यक' : 'Needs attention',
+      color: 'red'
+    },
+    {
+      icon: '₹',
+      label: mr ? 'नोंदवलेली एकूण रक्कम' : 'Recorded Amount',
+      value: money(totalAmount),
+      sub: mr ? 'क्लायंट रेकॉर्डनुसार' : 'Based on client records',
+      color: 'green'
+    }
+  ];
+
+  return html`
+    <div class="space-y-5">
+
+      <!-- WELCOME -->
+      <section class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-[#102A56]">
+            ${mr ? 'नमस्कार' : 'Welcome'}, ${name} 👋
+          </h1>
+
+          <p class="text-sm text-slate-500 mt-1">
+            ${mr
+              ? 'तुमच्या NiveshMitra डॅशबोर्डमध्ये स्वागत आहे.'
+              : 'Welcome to your NiveshMitra dashboard.'}
+          </p>
+        </div>
+
+        <button
+          onClick=${loadDashboard}
+          class="border border-slate-300 bg-white rounded-xl px-4 py-2 text-sm font-semibold text-[#102A56] hover:bg-slate-50">
+          ↻ ${mr ? 'Refresh' : 'Refresh'}
+        </button>
+      </section>
+
+      ${loading ? html`
+        <div class="bg-white rounded-xl border p-6 text-center text-slate-500">
+          ⏳ ${mr ? 'माहिती लोड होत आहे...' : 'Loading dashboard...'}
+        </div>
+      ` : ''}
+
+      ${error ? html`
+        <div class="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm">
+          ${error}
+        </div>
+      ` : ''}
+
+      <!-- SUMMARY CARDS -->
+      <section class="grid grid-cols-2 xl:grid-cols-4 gap-3">
+
+        ${stats.map(s => html`
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4
+            hover:shadow-md transition">
+
+            <div class="flex justify-between items-center">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center
+                ${s.color === 'blue' ? 'bg-blue-50 text-blue-700' :
+                  s.color === 'amber' ? 'bg-amber-50 text-amber-700' :
+                  s.color === 'red' ? 'bg-red-50 text-red-700' :
+                  'bg-emerald-50 text-emerald-700'}">
+                <span class="text-xl">${s.icon}</span>
+              </div>
+              <span class="text-xs text-slate-400">NiveshMitra</span>
+            </div>
+
+            <p class="text-xs font-semibold text-slate-500 mt-4">
+              ${s.label}
+            </p>
+
+            <h2 class="text-xl sm:text-2xl font-bold text-[#102A56] mt-1 break-words">
+              ${s.value}
+            </h2>
+
+            <p class="text-[11px] text-slate-400 mt-1">
+              ${s.sub}
+            </p>
+          </div>
+        `)}
+
+      </section>
+
+      <!-- TABLE + CHART -->
+      <section class="grid grid-cols-1 xl:grid-cols-5 gap-4">
+
+        <!-- CLIENT TABLE -->
+        <div class="xl:col-span-3 bg-white border border-slate-200
+          rounded-2xl shadow-sm overflow-hidden">
+
+          <div class="p-4 flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <h2 class="font-bold text-[#102A56]">
+                ${mr ? 'क्लायंट रिन्यूअल सारांश' : 'Client Renewal Summary'}
+              </h2>
+              <p class="text-xs text-slate-400 mt-1">
+                ${mr ? 'तातडीच्या रिन्यूअलची माहिती' : 'Upcoming client renewals'}
+              </p>
+            </div>
+
+            <span class="rounded-full bg-blue-50 text-blue-700 text-xs px-3 py-1 font-semibold">
+              ${clients.length} ${mr ? 'क्लायंट' : 'Clients'}
+            </span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm min-w-[560px]">
+
+              <thead class="bg-slate-50 text-slate-500">
+                <tr>
+                  <th class="text-left p-3">${mr ? 'क्लायंट' : 'Client'}</th>
+                  <th class="text-left p-3">${mr ? 'प्रकार' : 'Product'}</th>
+                  <th class="text-left p-3">${mr ? 'रक्कम' : 'Amount'}</th>
+                  <th class="text-left p-3">${mr ? 'देय तारीख' : 'Due Date'}</th>
+                  <th class="text-left p-3">${mr ? 'स्थिती' : 'Status'}</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                ${recentClients.map(c => {
+                  const status = getStatus(c);
+
+                  return html`
+                    <tr class="border-t border-slate-100 hover:bg-slate-50">
+                      <td class="p-3 font-semibold text-[#102A56]">
+                        ${c.name}
+                      </td>
+
+                      <td class="p-3 text-slate-600">
+                        ${c.product_type || '—'}
+                      </td>
+
+                      <td class="p-3 font-semibold">
+                        ${money(c.amount)}
+                      </td>
+
+                      <td class="p-3 text-slate-600">
+                        ${c.renewal_date || '—'}
+                      </td>
+
+                      <td class="p-3">
+                        <span class=${'rounded-full px-2 py-1 text-xs font-semibold ' + status.css}>
+                          ${status.text}
+                        </span>
+                      </td>
+                    </tr>
+                  `;
+                })}
+
+                ${recentClients.length === 0 ? html`
+                  <tr>
+                    <td colspan="5" class="text-center p-8 text-slate-400">
+                      ${mr ? 'अजून क्लायंट उपलब्ध नाहीत.' : 'No clients available yet.'}
+                    </td>
+                  </tr>
+                ` : ''}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="border-t p-3 flex justify-between items-center text-xs text-slate-500">
+            <span>
+              ${mr ? 'तातडीच्या ५ नोंदी' : 'Showing up to 5 records'}
+            </span>
+            <span>
+              ${mr ? 'एकूण' : 'Total'}: ${clients.length}
+            </span>
+          </div>
+        </div>
+
+        <!-- MONTHLY CHART -->
+        <div class="xl:col-span-2 bg-white border border-slate-200
+          rounded-2xl shadow-sm p-4">
+
+          <h2 class="font-bold text-[#102A56]">
+            📊 ${mr ? 'मासिक रिन्यूअल रक्कम' : 'Monthly Renewal Amount'}
+          </h2>
+
+          <p class="text-xs text-slate-400 mt-1">
+            ${mr
+              ? 'नोंदवलेल्या रिन्यूअल तारखांनुसार'
+              : 'Based on recorded renewal dates'}
+          </p>
+
+          <div class="h-48 flex items-end gap-2 mt-6 border-b border-l border-slate-200 px-2">
+
+            ${monthlyData.map(item => {
+              const height = item.amount
+                ? Math.max(5, (item.amount / maxAmount) * 100)
+                : 3;
+
+              return html`
+                <div class="flex-1 h-full flex flex-col justify-end items-center gap-2 min-w-0">
+
+                  <span class="text-[10px] text-slate-500">
+                    ${item.amount ? money(item.amount) : '—'}
+                  </span>
+
+                  <div
+                    title=${money(item.amount)}
+                    style=${'height:' + height + '%'}
+                    class="w-full max-w-9 rounded-t-md bg-gradient-to-t from-[#102A56] to-blue-400 hover:opacity-80 transition">
+                  </div>
+
+                  <span class="text-[10px] text-slate-500">
+                    ${item.month}
+                  </span>
+                </div>
+              `;
+            })}
+
+          </div>
+
+          <div class="mt-4 bg-blue-50 rounded-xl p-3">
+            <p class="text-xs font-semibold text-blue-900">
+              ${mr ? 'महत्त्वाची माहिती' : 'Note'}
+            </p>
+            <p class="text-xs text-blue-800 mt-1">
+              ${mr
+                ? 'हा चार्ट रिन्यूअल तारखांनुसार नियोजित रक्कम दाखवतो. प्रत्यक्ष SIP वाढ नाही.'
+                : 'This chart shows scheduled renewal amounts, not actual historical SIP growth.'}
+            </p>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- FOLLOW-UP + QUICK ACTIONS -->
+      <section class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+
+        <!-- FOLLOW UP -->
+        <div class="lg:col-span-3 bg-white border border-slate-200
+          rounded-2xl shadow-sm p-4">
+
+          <div class="flex justify-between items-center gap-2 mb-4">
+            <div>
+              <h2 class="font-bold text-[#102A56]">
+                👥 ${mr ? 'फॉलो-अप रिमाइंडर' : 'Follow-up Reminders'}
+              </h2>
+              <p class="text-xs text-slate-400 mt-1">
+                ${mr ? 'लक्ष देण्याची गरज असलेले क्लायंट' : 'Clients requiring attention'}
+              </p>
+            </div>
+
+            <span class="bg-amber-50 text-amber-700 rounded-full px-3 py-1 text-xs font-semibold">
+              ${overdue.length + dueToday.length + upcoming.length}
+            </span>
+          </div>
+
+          ${[...overdue, ...dueToday, ...upcoming].slice(0, 3).map(c => html`
+            <div class="flex items-center justify-between gap-3 border-t py-3">
+
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-[#102A56] truncate">
+                  ${c.name}
+                </p>
+                <p class="text-xs text-slate-500 mt-1">
+                  ${c.product_type} · ${c.renewal_date}
+                </p>
+              </div>
+
+              <span class=${'shrink-0 rounded-lg px-2 py-1 text-xs font-semibold ' +
+                (Number(c.days_left) < 0
+                  ? 'bg-red-50 text-red-700'
+                  : 'bg-amber-50 text-amber-700')}>
+                ${Number(c.days_left) < 0
+                  ? Math.abs(Number(c.days_left)) + (mr ? ' दिवस बाकी' : ' days overdue')
+                  : Number(c.days_left) === 0
+                    ? (mr ? 'आज' : 'Today')
+                    : (mr ? '७ दिवसांत' : 'Within 7 days')}
+              </span>
+
+            </div>
+          `)}
+
+          ${!overdue.length && !dueToday.length && !upcoming.length ? html`
+            <p class="text-sm text-slate-400 py-5 text-center">
+              ${mr ? 'सध्या कोणतेही तातडीचे फॉलो-अप नाहीत.' : 'No urgent follow-ups right now.'}
+            </p>
+          ` : ''}
+
+        </div>
+
+        <!-- QUICK ACTIONS -->
+        <div class="lg:col-span-2 bg-white border border-slate-200
+          rounded-2xl shadow-sm p-4">
+
+          <h2 class="font-bold text-[#102A56] mb-4">
+            ⚡ ${mr ? 'जलद कृती' : 'Quick Actions'}
+          </h2>
+
+          <div class="grid grid-cols-2 gap-3">
+
+            <a href="/api/sample.csv"
+              class="rounded-xl border border-slate-200 p-3 hover:bg-blue-50 transition">
+              <span class="text-xl">📥</span>
+              <p class="text-xs font-semibold text-[#102A56] mt-2">
+                ${mr ? 'नमुना CSV' : 'Sample CSV'}
+              </p>
+            </a>
+
+            <a href="/report" target="_blank"
+              class="rounded-xl border border-slate-200 p-3 hover:bg-blue-50 transition">
+              <span class="text-xl">📄</span>
+              <p class="text-xs font-semibold text-[#102A56] mt-2">
+                ${mr ? 'अहवाल डाउनलोड' : 'Download Report'}
+              </p>
+            </a>
+
+            <button onClick=${() => {
+              window.location.href = '/report';
+            }}
+              class="text-left rounded-xl border border-slate-200 p-3 hover:bg-blue-50 transition">
+              <span class="text-xl">📊</span>
+              <p class="text-xs font-semibold text-[#102A56] mt-2">
+                ${mr ? 'कंप्लायन्स रिपोर्ट' : 'Compliance Report'}
+              </p>
+            </button>
+
+            <button onClick=${() => {
+              window.location.href = '/api/sample.csv';
+            }}
+              class="text-left rounded-xl border border-slate-200 p-3 hover:bg-blue-50 transition">
+              <span class="text-xl">📁</span>
+              <p class="text-xs font-semibold text-[#102A56] mt-2">
+                ${mr ? 'क्लायंट CSV' : 'Client CSV'}
+              </p>
+            </button>
+
+          </div>
+
+          <div class="mt-4 rounded-xl bg-[#102A56] text-white p-3">
+            <p class="text-xs font-semibold">
+              🛡️ ${mr ? 'सुरक्षित संदेश प्रक्रिया' : 'Safe Messaging'}
+            </p>
+            <p class="text-[11px] text-blue-100 mt-1">
+              ${mr
+                ? 'AI मेसेज मंजुरीनंतरच पाठवण्याच्या प्रक्रियेत जातात.'
+                : 'AI messages require human approval before sending.'}
+            </p>
+          </div>
+
+        </div>
+
+      </section>
+
+      <!-- PENDING APPROVAL -->
+      <section class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+
+        <div class="flex justify-between items-center gap-2">
+          <div>
+            <h2 class="font-bold text-[#102A56]">
+              📋 ${mr ? 'मंजुरीसाठी प्रलंबित' : 'Pending Approvals'}
+            </h2>
+            <p class="text-xs text-slate-400 mt-1">
+              ${mr ? 'मानवी मंजुरी आवश्यक' : 'Requires human approval'}
+            </p>
+          </div>
+
+          <span class="bg-amber-50 text-amber-700 rounded-full px-3 py-1 text-xs font-bold">
+            ${pending.length} ${mr ? 'प्रलंबित' : 'Pending'}
+          </span>
+        </div>
+
+        <div class="mt-3 border-t pt-3">
+          <p class="text-sm text-slate-600">
+            ${pending.length
+              ? (mr
+                  ? 'काही मेसेज मंजुरीच्या प्रतीक्षेत आहेत.'
+                  : 'Some messages are waiting for approval.')
+              : (mr
+                  ? 'सध्या कोणतेही मेसेज मंजुरीसाठी प्रलंबित नाहीत.'
+                  : 'No messages are currently waiting for approval.')}
+          </p>
+        </div>
+
+      </section>
+
+    </div>
+  `;
+}
